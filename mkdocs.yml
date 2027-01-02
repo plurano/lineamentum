@@ -30,7 +30,6 @@ theme:
         name: Switch to light mode
   features:
     - navigation.instant
-    - navigation.tracking
     - navigation.tabs
     - navigation.sections
     - navigation.top
@@ -41,6 +40,9 @@ theme:
     - toc.follow
   icon:
     repo: fontawesome/brands/github
+
+hooks:
+  - scripts/link_preview.py
 
 plugins:
   - search
@@ -72,6 +74,9 @@ extra_javascript:
     type: module
 
 extra:
+  link_preview:
+    image_path: assets/link-preview.png
+    alt: "Lineamentum, one set of colours and type. A pixel windmill beside a print shop."
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/plurano/lineamentum
