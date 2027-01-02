@@ -59,3 +59,30 @@ python3 -m venv /tmp/lineamentum-docs-venv
 ```
 
 `scripts/check_site.py --check-site site` scans the generated HTML, CSS, JavaScript and SVG files in `site/` and fails when one names an external host as the source of a stylesheet, font, script, image or frame. It skips the theme's own bundled scripts in `assets/javascripts/`, and it guards against slips, not against intent. CSS is read with [tinycss2](https://github.com/Kozea/tinycss2), a parser that follows the CSS standard. In scripts it finds addresses at the start of a string. Among others, it does not see an address that a script puts together while the page runs, one written with character codes, one inside a longer string, or one in an event attribute such as `onerror`.
+
+## 4. Add a link preview
+
+Share a guide and the card takes its title, description and canonical URL from that guide. The picture URL stays rooted at the project site, even on nested pages.
+
+For MkDocs, add the hook from a pinned Lineamentum checkout. Merge these keys into your existing configuration. Put your own artwork in the documentation directory and describe what it shows.
+
+```yaml
+site_url: https://example.org/project/
+hooks:
+  - lineamentum/scripts/link_preview.py
+extra:
+  link_preview:
+    image_path: assets/card.png
+    alt: "The project logo above a map of the valley."
+```
+
+For a standalone page, run this after building and before publishing.
+
+```sh
+python3 lineamentum/scripts/link_preview.py site/guide/index.html \
+  --canonical https://example.org/project/guide/ \
+  --image https://example.org/project/assets/card.png \
+  --alt "The project logo above a map of the valley."
+```
+
+Supply `--title` and `--description` when the HTML lacks them. The command keeps matching values and rejects duplicate or conflicting fields before writing. Run it twice to check that the second pass leaves the file unchanged. After deployment, open the image URL directly and check the page source for `og:url`, `og:image` and `twitter:card`.
