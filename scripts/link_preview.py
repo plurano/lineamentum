@@ -3,8 +3,11 @@
 import argparse
 from html import escape
 from html.parser import HTMLParser
+import os
 from pathlib import Path
-from urllib.parse import urlsplit
+import stat
+from tempfile import NamedTemporaryFile
+from urllib.parse import quote, urlsplit
 
 
 class Head(HTMLParser):
@@ -16,6 +19,7 @@ class Head(HTMLParser):
         self.fields = {}
         self.title = []
         self.in_title = False
+        self.templates = 0
         self.open = False
         self.end = None
 
@@ -33,6 +37,11 @@ class Head(HTMLParser):
             self.open = True
         if not self.open:
             return
+        if tag == "template":
+            self.templates += 1
+            return
+        if self.templates:
+            return
         if tag == "title":
             self.in_title = True
         if tag not in ("meta", "link"):
@@ -46,9 +55,12 @@ class Head(HTMLParser):
         ):
             self.remember("canonical", attributes.get("href"))
         if tag == "meta":
-            key = (attributes.get("property") or attributes.get("name") or "").lower()
-            if key in TRACKED:
-                self.remember(key, attributes.get("content"))
+            keys = dict.fromkeys(
+                (attributes.get(name) or "").lower() for name in ("property", "name")
+            )
+            for key in keys:
+                if key in TRACKED:
+                    self.remember(key, attributes.get("content"))
 
     def handle_data(self, data):
         """Collect the text of the title."""
@@ -56,11 +68,16 @@ class Head(HTMLParser):
             self.title.append(data)
 
     def handle_endtag(self, tag):
-        """Store the finished title, or the position where the head ends."""
+        """Close a template, store the finished title, or mark where the head ends."""
+        if tag == "template" and self.open and self.templates:
+            self.templates -= 1
         if tag == "title" and self.in_title:
             self.remember("title", "".join(self.title).strip())
             self.in_title = False
         if tag == "head" and self.open:
+            if self.templates:
+                # Fields added here would land inside the template and do nothing.
+                raise ValueError("unclosed template in head")
             self.end = self.getpos()
             self.open = False
 
@@ -79,13 +96,16 @@ def metadata(title, description, canonical, image, alt):
         parts = urlsplit(url)
         if (
             parts.scheme != "https"
-            or any(c.isspace() or c in "\\\x00" for c in url)
+            or any(c.isspace() or not c.isprintable() or c == "\\" for c in url)
             or not parts.hostname
             or parts.username is not None
-            or parts.fragment
+            or parts.port == 0
+            or parts.netloc.endswith(":")
+            or "#" in url
         ):
             raise ValueError(
-                "expected an absolute HTTPS URL without credentials or fragment"
+                "expected an absolute HTTPS URL with a valid port and"
+                " without credentials or fragment"
             )
     if not all(s and s.strip() for s in (title, description, alt)):
         raise ValueError("title, description and image alternative text are required")
@@ -123,9 +143,11 @@ def render(output, *, canonical, image, alt, title=None, description=None):
     if not head.end or head.in_title:
         raise ValueError("expected a complete HTML head")
     fields = head.fields
+    if title is not None:
+        title = title.strip()
     expected = metadata(
-        title or fields.get("title"),
-        description or fields.get("description"),
+        fields.get("title") if title is None else title,
+        fields.get("description") if description is None else description,
         canonical,
         image,
         alt,
@@ -161,7 +183,10 @@ def on_post_page(output, *, page, config, **kwargs):
         raise ValueError("expected a nonempty image inside docs_dir")
     if picture.relative_to(root).as_posix() != relative:
         raise ValueError("expected a normalized relative image path")
-    image = config["site_url"].rstrip("/") + "/" + relative
+    site = config.get("site_url") or ""
+    if "?" in site:
+        raise ValueError("expected site_url without query")
+    image = site.rstrip("/") + "/" + quote(relative)
     return render(output, canonical=page.canonical_url, image=image, alt=row["alt"])
 
 
@@ -172,11 +197,25 @@ def main():
     for name in ("canonical", "image", "alt", "title", "description"):
         parser.add_argument("--" + name, required=name in ("canonical", "image", "alt"))
     args = vars(parser.parse_args())
-    path = args.pop("page")
-    original = path.read_bytes().decode("utf-8")
+    target = args.pop("page").resolve()
+    original = target.read_bytes().decode("utf-8")
     result = render(original, **args)
-    if result != original:
-        path.write_bytes(result.encode("utf-8"))
+    if result == original:
+        return
+    mode = stat.S_IMODE(target.stat().st_mode)
+    temp = None
+    try:
+        with NamedTemporaryFile(
+            "wb", dir=target.parent, prefix=f".{target.name}.", delete=False
+        ) as handle:
+            temp = Path(handle.name)
+            handle.write(result.encode("utf-8"))
+        os.chmod(temp, mode)
+        os.replace(temp, target)
+        temp = None
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

@@ -64,10 +64,11 @@ python3 -m venv /tmp/lineamentum-docs-venv
 
 Share a guide and the card takes its title, description and canonical URL from that guide. The picture URL stays rooted at the project site, even on nested pages.
 
-For MkDocs, add the hook from a pinned Lineamentum checkout. Merge these keys into your existing configuration. Put your own artwork in the documentation directory and describe what it shows.
+For MkDocs, add the hook from a pinned Lineamentum checkout. Merge these keys into your existing configuration. Put your own artwork in the documentation directory and describe what it shows. Every page needs a description: `site_description` covers the whole project, and `description` in a page's front matter replaces it for that page. The build stops at a page that has neither.
 
 ```yaml
 site_url: https://example.org/project/
+site_description: "Walking routes through the valley."
 hooks:
   - lineamentum/scripts/link_preview.py
 extra:
